@@ -47,7 +47,7 @@ type streamSorter struct {
 var _ streamPrioritizer = &bestOfNPrioritizer{}
 
 func newBestOfNPrioritizer(dc doneCancel, numChoices, numStreams int, lf loadFunc, maxLifetime time.Duration) (*bestOfNPrioritizer, []*streamWorkState) {
-	var state []*streamWorkState
+	state := make([]*streamWorkState, 0, numStreams)
 
 	// Limit numChoices to the number of streams.
 	numChoices = min(numStreams, numChoices)
