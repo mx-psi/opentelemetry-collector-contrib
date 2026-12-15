@@ -76,6 +76,7 @@ func (h *testHarness) compare(pdm pmetric.Metrics) {
 				ExpectedValue: metricName,
 				Msg:           "Metric name not found in index",
 			}})
+			continue
 		}
 		if !metric.received {
 			metric.received = true

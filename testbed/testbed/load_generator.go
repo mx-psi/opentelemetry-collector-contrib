@@ -152,7 +152,7 @@ func (ps *ProviderSender) IsReady() bool {
 	if endpoint == nil {
 		return true
 	}
-	conn, err := net.Dial(ps.Sender.GetEndpoint().Network(), ps.Sender.GetEndpoint().String())
+	conn, err := net.Dial(endpoint.Network(), endpoint.String())
 	if err == nil && conn != nil {
 		conn.Close()
 		return true

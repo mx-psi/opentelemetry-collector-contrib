@@ -212,6 +212,7 @@ func (dp *goldenDataProvider) GenerateMetrics() (pmetric.Metrics, bool) {
 		dp.metricsGenerated, err = goldendataset.GenerateMetrics(dp.metricPairsFile)
 		if err != nil {
 			log.Printf("cannot generate metrics: %s", err)
+			return pmetric.Metrics{}, true
 		}
 	}
 	if dp.metricsIndex == len(dp.metricsGenerated) {
