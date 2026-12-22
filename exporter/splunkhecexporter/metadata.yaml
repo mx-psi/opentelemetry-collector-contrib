@@ -47,7 +47,11 @@ telemetry:
         monotonic: true
 
 sending_queue:
-  support: default
+  support: has_overrides
+  overrides:
+    enabled: true
+    batch:
+      enabled: false
 
 tests:
   config:
