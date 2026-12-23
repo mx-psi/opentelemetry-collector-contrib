@@ -582,6 +582,61 @@ func TestConsumeMetricsWithAccessTokenPassthrough(t *testing.T) {
 	}
 }
 
+func TestAccessTokenPassthroughWithBatching(t *testing.T) {
+	for _, source := range []string{splunk.SFxAccessTokenHeader, splunk.SFxAccessTokenLabel} {
+		t.Run(source, func(t *testing.T) {
+			requests := make(chan string, 4)
+			server := httptest.NewServer(http.HandlerFunc(func(_ http.ResponseWriter, r *http.Request) {
+				requests <- r.URL.Path + " " + r.Header.Get(splunk.SFxAccessTokenHeader)
+			}))
+			defer server.Close()
+
+			cfg := createDefaultConfig().(*Config)
+			cfg.IngestURL = server.URL
+			cfg.APIURL = server.URL
+			cfg.AccessToken = "default"
+			// Hold data until shutdown so that it can be merged into one batch.
+			cfg.QueueSettings.Get().Batch.GetOrInsertDefault().FlushTimeout = time.Minute
+
+			set := exportertest.NewNopSettings(componentmetadata.Type)
+			metricsExp, err := createMetricsExporter(t.Context(), set, cfg)
+			require.NoError(t, err)
+			require.NoError(t, metricsExp.Start(t.Context(), componenttest.NewNopHost()))
+			logsExp, err := createLogsExporter(t.Context(), set, cfg)
+			require.NoError(t, err)
+			require.NoError(t, logsExp.Start(t.Context(), componenttest.NewNopHost()))
+
+			for _, token := range []string{"first", "second"} {
+				ctx := t.Context()
+				md, ld := pmetric.NewMetrics(), makeSampleResourceLogs()
+				m := md.ResourceMetrics().AppendEmpty().ScopeMetrics().AppendEmpty().Metrics().AppendEmpty()
+				m.SetName("test_gauge")
+				m.SetEmptyGauge().DataPoints().AppendEmpty().SetIntValue(1)
+				if source == splunk.SFxAccessTokenHeader {
+					ctx = client.NewContext(ctx, client.Info{Metadata: client.NewMetadata(map[string][]string{source: {token}})})
+				} else {
+					md.ResourceMetrics().At(0).Resource().Attributes().PutStr(source, token)
+					ld.ResourceLogs().At(0).Resource().Attributes().PutStr(source, token)
+				}
+				require.NoError(t, metricsExp.ConsumeMetrics(ctx, md))
+				require.NoError(t, logsExp.ConsumeLogs(ctx, ld))
+			}
+			require.NoError(t, metricsExp.Shutdown(t.Context()))
+			require.NoError(t, logsExp.Shutdown(t.Context()))
+			close(requests)
+
+			var got []string
+			for r := range requests {
+				got = append(got, r)
+			}
+			assert.ElementsMatch(t, []string{
+				"/v2/datapoint first", "/v2/datapoint second",
+				"/v2/event first", "/v2/event second",
+			}, got)
+		})
+	}
+}
+
 func TestConsumeMetricsAccessTokenPassthroughPriorityToContext(t *testing.T) {
 	fromHeaders := "AccessTokenFromClientHeaders"
 	fromLabels := []string{"AccessTokenFromLabel0", "AccessTokenFromLabel1"}

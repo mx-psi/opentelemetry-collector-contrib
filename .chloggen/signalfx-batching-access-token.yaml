@@ -1,0 +1,11 @@
+change_type: bug_fix
+
+component: exporter/signalfx
+
+note: Do not merge data for different access tokens into one batch when `access_token_passthrough` and `sending_queue::batch` are enabled.
+
+issues: [53588]
+
+subtext:
+
+change_logs: [user]

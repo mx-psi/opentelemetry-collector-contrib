@@ -5,6 +5,7 @@ package signalfxexporter // import "github.com/open-telemetry/opentelemetry-coll
 
 import (
 	"context"
+	"slices"
 	"time"
 
 	"go.opentelemetry.io/collector/component"
@@ -98,7 +99,7 @@ func createMetricsExporter(
 		// explicitly disable since we rely on http.Client timeout logic.
 		exporterhelper.WithTimeout(exporterhelper.TimeoutConfig{Timeout: 0}),
 		exporterhelper.WithRetry(cfg.BackOffConfig),
-		exporterhelper.WithQueue(cfg.QueueSettings),
+		exporterhelper.WithQueue(queueSettings(cfg)),
 		exporterhelper.WithStart(exp.start),
 		exporterhelper.WithShutdown(exp.shutdown),
 	)
@@ -111,7 +112,7 @@ func createMetricsExporter(
 	if cfg.AccessTokenPassthroughConfig.AccessTokenPassthrough {
 		me = &baseMetricsExporter{
 			Component: me,
-			Metrics:   batchperresourceattr.NewBatchPerResourceMetrics(splunk.SFxAccessTokenLabel, me),
+			Metrics:   batchperresourceattr.NewBatchPerResourceMetrics(splunk.SFxAccessTokenLabel, me, batchperresourceattr.WithMetadataInjection()),
 		}
 	}
 
@@ -143,7 +144,7 @@ func createLogsExporter(
 		// explicitly disable since we rely on http.Client timeout logic.
 		exporterhelper.WithTimeout(exporterhelper.TimeoutConfig{Timeout: 0}),
 		exporterhelper.WithRetry(expCfg.BackOffConfig),
-		exporterhelper.WithQueue(expCfg.QueueSettings),
+		exporterhelper.WithQueue(queueSettings(expCfg)),
 		exporterhelper.WithStart(exp.startLogs),
 		exporterhelper.WithShutdown(exp.shutdown),
 	)
@@ -156,9 +157,23 @@ func createLogsExporter(
 	if expCfg.AccessTokenPassthroughConfig.AccessTokenPassthrough {
 		le = &baseLogsExporter{
 			Component: le,
-			Logs:      batchperresourceattr.NewBatchPerResourceLogs(splunk.SFxAccessTokenLabel, le),
+			Logs:      batchperresourceattr.NewBatchPerResourceLogs(splunk.SFxAccessTokenLabel, le, batchperresourceattr.WithMetadataInjection()),
 		}
 	}
 
 	return le, nil
+}
+
+// queueSettings makes the batcher keep data for different access tokens in separate batches.
+func queueSettings(cfg *Config) configoptional.Optional[exporterhelper.QueueBatchConfig] {
+	qs := cfg.QueueSettings
+	if !cfg.AccessTokenPassthroughConfig.AccessTokenPassthrough || !qs.HasValue() || !qs.Get().Batch.HasValue() {
+		return qs
+	}
+	qCopy := *qs.Get()
+	bCopy := *qCopy.Batch.Get()
+	// The token can come from client metadata or a resource attribute. Duplicate keys are harmless.
+	bCopy.Partition.MetadataKeys = slices.Concat(bCopy.Partition.MetadataKeys, []string{splunk.SFxAccessTokenHeader, splunk.SFxAccessTokenLabel})
+	qCopy.Batch = configoptional.Some(bCopy)
+	return configoptional.Some(qCopy)
 }
